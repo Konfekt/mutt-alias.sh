@@ -21,6 +21,9 @@ error_handler() {
 }
 trap 'error_handler $LINENO "$BASH_LINENO" "$BASH_COMMAND" $?' ERR
 
+# Pattern of one e-mail address.
+email_regexp='[[:alnum:]._%+-]+@([[:alnum:]-]+\.)+[[:alpha:]]{2,}'
+
 ###############################################################################
 # Compatibility helpers and dependency checks.
 ###############################################################################
@@ -265,16 +268,14 @@ trim_collapse_ws() {
 # - Otherwise, extract the first full email token anywhere without partial matches.
 # - Print: email TAB display-name (name may be empty).
 extract_email_and_name() {
-  local spec="$1" email name rx
+  local spec="$1" email name
   email=$(sed -nE 's/.*<([^>]*)>.*/\1/p' <<< "$spec")
   if [[ -n "$email" ]]; then
     name=$(sed 's/<[^>]*>.*$//' <<< "$spec" | trim_collapse_ws)
     name="${name%\"}"; name="${name#\"}"
   else
-    # Use the same email regexp as elsewhere, with a local fallback for safety.
-    rx="${email_regexp:-[[:alnum:]._%+-]+@([[:alnum:]-]+\.)+[[:alpha:]]{2,}}"
     # Extract the first full email match; tolerate no-match under set -e -o pipefail.
-    email=$(grep -Eo "$rx" <<< "$spec" | head -n1 || true)
+    email=$(grep -Eo "$email_regexp" <<< "$spec" | head -n1 || true)
     name=""
   fi
   printf '%s\t%s\n' "$email" "$name"
@@ -453,8 +454,6 @@ alias_file="${tmp_dir}/aliases"
 alias_file_new="${tmp_dir}/aliases.new"
 cp "${alias_file_orig}" "${alias_file}"
 : > "${alias_file_new}"
-
-email_regexp="[[:alnum:]._%+-]+\@([[:alnum:]-]+\.)+[[:alpha:]]{2,}"
 
 if [ "$purge" = 'true' ]; then
   # Purge lines previously added by this tool, regardless of alias/local-part relation.
