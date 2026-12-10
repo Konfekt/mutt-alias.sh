@@ -531,6 +531,7 @@ for directory in "$@"; do
     in_date="$(header_value Date "$email")"
 
     epoch=0
+    out_age=0
     if [[ -n "$in_date" ]]; then
       epoch=$(date -ud "$in_date" +%s 2>/dev/null || echo 0)
     fi
@@ -577,8 +578,6 @@ for directory in "$@"; do
       name_to="$(normalize_display_name "$name_raw")"
 
       if [[ "$out_to" =~ ^${email_regexp}$ ]]; then
-        # Default unknown age to 0 to avoid arithmetic errors under -e.
-        out_age=${out_age:-0}
         # Apply age filter first, then duplicate filter.
         if [ "0" = "$max_age" ] || [ "$out_age" -lt "$max_age" ]; then
           if ! seen_has "$out_to"; then
