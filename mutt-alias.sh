@@ -372,7 +372,9 @@ header_value() {
 
 # Define usage.
 usage() {
-  cat <<EOF
+  local status="${1:-1}" fd=2
+  [ "$status" -ne 0 ] || fd=1
+  cat >&"$fd" <<EOF
 Usage: $0 [-a alias file] [-d days] [-p] [-f] [-F] [-b] [-n] [-C] DIRECTORIES
 Built mutt aliases from maildir emails in DIRECTORIES.
 OPTIONS:
@@ -383,10 +385,10 @@ OPTIONS:
   -F          filter out all email addresses that are probably impersonal
   -b          backup the current alias file (if it exists) to *.prev
   -n          create a new alias file instead of modifying the current one
-   -C          keep commas in display names literally (default: reorder "Last, First ..." -> "First ... Last")
+  -C          keep commas in display names literally (default: reorder "Last, First ..." -> "First ... Last")
   -h          display this help and exit
 EOF
-  exit 1
+  exit "$status"
 }
 
 # Parse options.
@@ -408,13 +410,17 @@ while getopts 'a:d:pfFbnhC' opt; do
     b) backup='true' ;;
     n) new='true' ;;
     C) KEEP_COMMA=1 ;;
-    h) usage ;;
+    h) usage 0 ;;
     *) usage ;;
   esac
 done
 shift $((OPTIND-1))
 
 [ $# -eq 0 ] && usage
+
+case "$max_age" in
+  ''|*[!0-9]*) echo "Option -d needs a number of days." >&2; exit 1 ;;
+esac
 
 # Resolve alias file if not provided (guard against nounset).
 if [ -z "${alias_file:-}" ]; then
@@ -442,21 +448,15 @@ if ! [ -f "${alias_file:-}" ]; then
     mkdir -p -- "$(dirname -- "$alias_file")"
     : > "$alias_file"
   else
-    echo "No alias file found. Exiting!"
+    echo "No alias file found. Exiting!" >&2
     exit 1
   fi
 fi
 
-# Make backup and/or clear previous database.
+# Make backup.
 alias_file_prev="${alias_file}.prev"
-if [ -f "${alias_file}" ]; then
-  if [ "$backup" = 'true' ] && [ "$new" = 'true' ]; then
-    mv "${alias_file}" "${alias_file_prev}"
-  elif [ "$backup" = 'true' ] && [ "$new" = 'false' ]; then
-    cp "${alias_file}" "${alias_file_prev}"
-  elif [ "$backup" = 'false' ] && [ "$new" = 'true' ]; then
-    rm "${alias_file}"
-  fi
+if [ "$backup" = 'true' ] && [ -f "${alias_file}" ]; then
+  cp -- "${alias_file}" "${alias_file_prev}"
 fi
 
 touch "$alias_file"
@@ -470,7 +470,12 @@ cleanup_tmp() { rm -rf -- "${tmp_dir}"; }
 trap 'cleanup_tmp' EXIT
 alias_file="${tmp_dir}/aliases"
 alias_file_new="${tmp_dir}/aliases.new"
-cp "${alias_file_orig}" "${alias_file}"
+if [ "$new" = 'true' ]; then
+  # Start from an empty database; the old file is replaced only at the end.
+  : > "${alias_file}"
+else
+  cp -- "${alias_file_orig}" "${alias_file}"
+fi
 : > "${alias_file_new}"
 
 if [ "$purge" = 'true' ]; then
@@ -517,6 +522,10 @@ old_IFS=$IFS
 for directory in "$@"; do
   # Restore IFS during loop body.
   IFS=${old_IFS}
+  if [ ! -d "${directory}" ]; then
+    echo "Skipping ${directory}: not a directory" >&2
+    continue
+  fi
   echo "Processing ${directory}"
   if [ "${max_age}" = "0" ]; then
     emails="$(find "${directory}" -type f -print)"
@@ -619,8 +628,9 @@ if [ "$Filter" = 'true' ]; then
   mv "${alias_file}.filtered" "${alias_file}"
 fi
 
-# Override alias file by temporary copy of alias file.
-mv "${alias_file}" "${alias_file_orig}"
+# Override alias file by temporary copy of alias file
+# (written in place to keep permissions and a symlinked alias file).
+cat -- "${alias_file}" > "${alias_file_orig}"
 
 # Return time it took to run, removing leading zeros.
 format_duration() {
