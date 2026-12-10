@@ -430,9 +430,10 @@ if [ -z "${alias_file:-}" ]; then
 fi
 alias_file="${alias_file%\"}"
 alias_file="${alias_file#\"}"
+# shellcheck disable=SC2088  # match a literal "~" as written in the muttrc
 case "${alias_file:-}" in
   "~") alias_file="$HOME" ;;
-  "~/"*) alias_file="$HOME/${alias_file#~/}" ;;
+  "~/"*) alias_file="$HOME/${alias_file:2}" ;;
 esac
 
 # Allow creation when -n is set; otherwise require existing file.
