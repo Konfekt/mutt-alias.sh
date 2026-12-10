@@ -353,6 +353,23 @@ normalize_display_name() {
   printf '%s' "$out"
 }
 
+# Print the unfolded value of the first header NAME of mail file FILE.
+# Uses POSIX awk only (no \s or \S, which mawk lacks).
+header_value() {
+  awk -v name="$1" '
+    BEGIN { key = tolower(name) ":"; found = 0 }
+    /^\r?$/ { exit }
+    found && /^[ \t]/ { sub(/\r$/, ""); printf "%s", $0; next }
+    found { exit }
+    tolower(substr($0, 1, length(key))) == key {
+      found = 1
+      v = substr($0, length(key) + 1)
+      sub(/^ /, "", v); sub(/\r$/, "", v)
+      printf "%s", v
+    }
+  ' "$2"
+}
+
 # Define usage.
 usage() {
   cat <<EOF
@@ -508,13 +525,9 @@ for directory in "$@"; do
 
   [ -n "$emails" ] || continue
   for email in $emails; do
-    # Parse "To:" (unfolded).
-    in_to="$(awk 'BEGIN {found="no"}; ((found=="yes") && /^\S/) || /^$/ {exit}; (found=="yes") && /^\s/ { printf "%s", $0 }; /^To:/ {found="yes"; sub(/^To: ?/, "", $0) ; printf "%s", $0}' "$email")"
-
-    # Parse "Date:" and convert to epoch (0 if missing or unparsable).
-    in_date="$(awk 'BEGIN {found="no"}; ((found=="yes") && /^\S/) || /^$/ {exit}; (found=="yes") && /^\s/ { printf "%s", $0 }; /^Date:/ {found="yes"; sub(/^Date: ?/, "", $0) ; printf "%s", $0}' "$email")"
-    out_date="$( date --date="$in_date" +%s 2>/dev/null || echo 0 )"
-    [ -z "${out_date}" ] && out_date="0"
+    # Parse "To:" and "Date:" (unfolded).
+    in_to="$(header_value To "$email")"
+    in_date="$(header_value Date "$email")"
 
     epoch=0
     if [[ -n "$in_date" ]]; then
