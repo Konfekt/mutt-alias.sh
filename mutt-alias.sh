@@ -123,7 +123,8 @@ ascii_fold() {
   if command -v iconv >/dev/null 2>&1; then
     # iconv transliteration (glibc/libiconv): e.g., Ä->Ae, Ö->Oe, ß->ss.
     out="$(printf '%s' "$s" | iconv -f UTF-8 -t ASCII//TRANSLIT 2>/dev/null || true)"
-    if [[ -n "$out" ]]; then
+    # In the C locale (e.g. under cron), iconv replaces what it cannot transliterate by "?".
+    if [[ -n "$out" && ( "$out" != *'?'* || "$s" == *'?'* ) ]]; then
       printf '%s' "$out"
       return 0
     fi
@@ -137,7 +138,7 @@ PY
     if (( rc == 0 )); then return 0; fi
   fi
   if command -v perl >/dev/null 2>&1; then
-    perl -MUnicode::Normalize -CS -e '$_=shift; $_=NFKD($_); s/\pM+//g; print' -- "$s" && return 0 || true
+    perl -MUnicode::Normalize -CSA -e '$_=shift; $_=NFKD($_); s/\pM+//g; print' -- "$s" && return 0 || true
   fi
   # Last-resort: drop non-ASCII.
   LC_ALL=C printf '%s' "$s" | sed 's/[^[:print:]\t ]//g'
@@ -167,7 +168,7 @@ PY
     if (( rc == 0 )); then printf '%s' "$out"; return 0; fi
   fi
   if perl -e 'use Encode::MIME::Header;' >/dev/null 2>&1; then
-    perl -CS -MEncode -e 'binmode STDOUT, ":encoding(UTF-8)"; $_=shift; print decode("MIME-Header", $_)' -- "$s" 2>/dev/null || true
+    perl -CSA -MEncode -e 'binmode STDOUT, ":encoding(UTF-8)"; $_=shift; print decode("MIME-Header", $_)' -- "$s" 2>/dev/null || true
     return 0
   fi
   printf '%s' "$s"
